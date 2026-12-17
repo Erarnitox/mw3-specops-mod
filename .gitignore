@@ -1,0 +1,18 @@
+# your own game files and everything made from them
+work/
+*.self
+*.elf
+*.ELF
+*.BIN
+*.ff
+*.zone
+*.sprx
+*.rap
+*.pkg
+
+# signing keys
+keys
+data/
+
+__pycache__/
+*.core
