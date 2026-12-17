@@ -14,7 +14,6 @@ work/
 keys
 data/
 
-__pycache__/
-*.core
-
+# build results and editor files
 build/
+.cache/

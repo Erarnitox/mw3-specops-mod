@@ -1,21 +1,14 @@
 # MW3 Spec Ops Mod (PS3)
 
-A Spec Ops mod for Modern Warfare 3 on PlayStation 3, made by reverse engineering the game with
-radare2 and Ghidra. It adds an enemy overlay, an aimbot, a settings menu, switchable god mode and
-40 sentry guns, written in modern C++ and placed in unused space inside the game's own executable.
+A Spec Ops mod for Modern Warfare 3 on PlayStation 3.
+It adds an enemy overlay, an aimbot, a settings menu, switchable god mode.
+Written in modern C++23 and placed in unused space inside the game's own executable.
 
-No Sony SDK, no PRX loader, no changed game data. One file on the console is replaced.
-
-![The enemy overlay in Survival: a green box around an enemy in view](docs/images/overlay.jpg)
+![Screenshot](docs/images/overlay.jpg)
 
 | The menu | Sentry guns |
 |---|---|
-| ![The settings menu](docs/images/menu.jpg) | ![A row of sentry guns in Survival](docs/images/sentries.jpg) |
-
-*Captured on a PS3.*
-
-> **Spec Ops and campaign only.** The multiplayer executable (`default_mp.self`) is not touched.
-> Please keep it that way.
+| ![menu](docs/images/menu.jpg) | ![sentries](docs/images/sentries.jpg) |
 
 ## What it does
 
@@ -38,82 +31,69 @@ No Sony SDK, no PRX loader, no changed game data. One file on the console is rep
 | L3 + R3 for 0.4 s | God mode off / on |
 | L3 + R3 for 3 s | Kill yourself (to end a round) |
 
-## What you need
+## Requirements
 
-- A PS3 that runs custom firmware, with an FTP server running
-- Your own copy of Modern Warfare 3, **BLES01431 with update 1.24**. Other versions won't work: every address is different
-- Linux with `bash`, `curl`, `strings` and [radare2](https://github.com/radareorg/radare2)
-- `scetool` with its `data/` folder next to it. Both are in the
-  [0.1 release of SELF_Resigner_Linux](https://github.com/Erarnitox/SELF_Resigner_Linux/releases/tag/0.1).
-  Unpack it and copy `bin/tool/scetool` to `bin/scetool`
+**Console and game**
 
-Signing is uncompressed, for custom firmware. PS3HEN is untested and probably needs a compressed build.
+- A PS3 with custom firmware and a running FTP server. Signing is uncompressed, so PS3HEN probably doesn't work
+- Your own copy of Modern Warfare 3, **BLES01431 with update 1.24**. Other versions need
+  [other addresses](docs/development.md#adjust-for-other-versions)
 
-## Install
+**PC with Linux**
+
+| Program | Version | Used for |
+|---|---|---|
+| `clang` and `lld` | Tested with 23 | Compiling for the PS3. No Sony SDK needed |
+| `cmake` and `ninja` | CMake 3.25 or newer | Building |
+| Headers of `libstdc++` | GCC 14 or newer, tested with 16 | C++ standard library. They come with GCC |
+| `bash`, `curl`, `binutils` | Any | `mod.sh` |
+| `scetool` with its `data/` folder | 0.1 release of [SELF_Resigner_Linux](https://github.com/Erarnitox/SELF_Resigner_Linux/releases/tag/0.1) | Decrypting and signing. Unpack the release and copy `bin/tool/scetool` to `bin/scetool` |
+
+On Arch Linux: `sudo pacman -S --needed clang lld cmake ninja gcc curl binutils`
+
+## Usage
 
 ```bash
 git clone https://github.com/Erarnitox/mw3-specops-mod
 cd mw3-specops-mod
 export SCETOOL=/path/to/bin/scetool
 
-./mod.sh fetch 192.168.0.10     # your PS3's IP. Copies your game files into work/
+./mod.sh fetch 192.168.0.10     # the IP of your PS3. Copies your game files into work/
 ./mod.sh decrypt                # also checks that you have the right version
-./mod.sh patch                  # or: ./mod.sh patch basic
+./mod.sh build                  # compiles the mod and puts it into the game
 ./mod.sh sign                   # signs, decrypts again and compares
 ./mod.sh upload 192.168.0.10    # replaces default.self and reads it back
 ```
 
-Quit the game completely and start it again. "erarnitox.de" in the top right corner of the main menu
-means the mod is running.
-
 **Uninstall:** `./mod.sh restore 192.168.0.10`. Keep `work/default.self`, it is your backup.
 
-**See what changed:** open `work/default.elf` and `work/patched.elf` in `eboot_diff`, which is part of newer
-[SELF_Resigner_Linux](https://github.com/Erarnitox/SELF_Resigner_Linux) releases. It shows both versions side by side.
+**Customize:** the sentry limit, the credit multiplier and the fire rate are in `src/config.hpp`, the defaults of the
+menu in `src/settings.hpp`. Build, sign and upload again after a change.
 
-`patch basic` applies only ten changed instructions (permanent god mode, weapons, sentry placement)
-and adds no code. It is the best place to start if you want to learn how this works.
+**Another version of the game:** the build stops, because every address is different. `./mod.sh find` searches the new
+addresses, and `--at-your-own-risk` goes ahead anyway. Please read
+[Adjust for other versions](docs/development.md#adjust-for-other-versions) first.
 
-## Good to know
+## For developers
 
-- Trophies: 50,000 credits unlocks "Get Rich or Die Trying", and you will get there fast.
-- The campaign uses the same file, so god mode and the weapon changes work there too.
-- Enemy features need your console to host: solo, split screen, or co-op as host. Split screen and
-  co-op have had the least testing. Only play co-op with someone who runs the same build.
-- Menu settings go back to their defaults when the game restarts.
+Fourteen instructions in the game jump into 26 KB of new code, which sits in the padding between two segments of the
+executable.
 
-## How it works
-
-Fourteen instructions in the game now jump into 26 KB of new code, which sits in the padding between two
-segments of the executable. [docs/how-it-works.md](docs/how-it-works.md) explains how each place was
-found, what every patch does, and how the hooks work. [docs/architecture.md](docs/architecture.md) explains
-the code and how to add a setting, a feature or a hook.
+- [docs/development.md](docs/development.md): how to get started, how to add a setting, a feature or a hook, and how to
+  adjust the mod for other versions
 
 ```
-mod.sh            install script
-patches/          the changes as radare2 scripts (full.r2, basic.r2)
-src/              the mod, in C++23
-  features/       aimbot, menu, enemy overlay, god mode, ...
-  hooks/          where the game calls the mod
-  game/           addresses, structures and functions of the game
-  ui/             drawing
-patcher/          puts the compiled mod into the game and writes full.r2
-tests/            checks that run the patched game code in qemu
-tools/xref.py     finds who uses an address, string or function
-tools/scripts.py  extracts compiled game scripts from your own .ff files
+mod.sh                  all steps from your game files to the console
+src/                    the mod, in C++23. Runs on the PS3
+  game/offsets.hpp      every address, signature and offset of the game
+  game/                 types, variables and functions of the game
+  hooks/                where the game calls the mod
+  features/             aimbot, menu, enemy overlay, god mode, ...
+  ui/                   drawing
+  settings.hpp          settings of the menu
+  config.hpp            fixed numbers
+patcher/                puts the compiled mod into the game. Runs on your PC
 ```
-
-### Build from source
-
-Needs a recent `clang` (tested with 23), `lld`, `cmake` 3.25, `ninja` and the headers of libstdc++ (tested with 16). No PS3 SDK.
-
-```bash
-./mod.sh build              # instead of ./mod.sh patch
-ctest --preset default      # needs qemu-ppc64 and python3
-./mod.sh sign
-```
-
-The sentry limit and the credit multiplier are in `src/config.hpp`, the defaults of the menu in `src/settings.hpp`.
 
 ## Credits
 

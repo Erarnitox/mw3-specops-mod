@@ -8,14 +8,10 @@
       "binaryDir": "${sourceDir}/build",
       "cacheVariables": {
         "CMAKE_CXX_COMPILER": "clang++",
-        "CMAKE_ASM_COMPILER": "clang",
         "CMAKE_BUILD_TYPE": "Release",
         "CMAKE_EXPORT_COMPILE_COMMANDS": "ON"
       }
     }
   ],
-  "buildPresets": [{ "name": "default", "configurePreset": "default" }],
-  "testPresets": [
-    { "name": "default", "configurePreset": "default", "output": { "outputOnFailure": true } }
-  ]
+  "buildPresets": [{ "name": "default", "configurePreset": "default" }]
 }
