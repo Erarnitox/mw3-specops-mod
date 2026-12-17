@@ -1,10 +1,12 @@
 """qemu-ppc64 user mode driven through its gdb stub, with a small memory / register API."""
 import atexit,os,socket,struct,subprocess,tempfile,time
 ROOT=os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-ELF=os.path.join(ROOT,'work','patched.elf')
-def game():
-    if not os.path.exists(ELF): raise SystemExit('work/patched.elf is missing: run ./mod.sh patch first')
-    return open(ELF,'rb').read()
+def read(variable,default):
+    path=os.environ.get(variable,os.path.join(ROOT,default))
+    if not os.path.exists(path): raise SystemExit(path+' is missing: see "Build from source" in README.md')
+    return open(path,'rb').read()
+def game(): return read('PATCHED_ELF','build/patched.elf')
+def clean_game(): return read('GAME_ELF','work/default.elf')
 class Q:
     def __init__(s,d):
         s.tmp=tempfile.TemporaryDirectory(); D=s.tmp.name+'/'

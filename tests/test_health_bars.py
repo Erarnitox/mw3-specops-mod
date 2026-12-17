@@ -19,7 +19,7 @@ def bars():
     hb=[c for c in go(0x22E20,0x22E24,{3:0}) if c[0]=='rect']
     return [round(b[1][2]/(a[1][2]-2),2) for a,b in zip(hb,hb[1:]) if abs(b[1][0]-a[1][0]-1)<.01 and abs(b[1][1]-a[1][1]-1)<.01 and abs(a[2][3]-.55)<.01]
 def enemies():
-    return [c[1] for c in go(0x22EF8,0x22EFC,{3:0,4:2}) if c[0]=='text' and c[1].startswith('Enemies')][0]
+    return [c[1] for c in hud_() if c[0]=='text' and c[1].startswith('Enemies')][0]
 for n in range(10,18): u.mem_write(GE(n)+0xB4,b'\0')
 w(LV+0x34,5000); tick(); chk('empty list',bars()==[] and enemies()=='Enemies 0')
 # juggernaut: type script sets 3600, wave script 1000, then each hit is partly given back
@@ -50,7 +50,15 @@ ent(10,1,(700,200,0),0,0,True); script_set(10,158); tick(); chk('new regular ene
 for _ in range(25): tick()
 engine_hit(10,79); tick(); chk('regular enemy 50%%: %s'%bars(),bars()==[.5,.1,.75])
 w(GE(20)+0x150,0); tick(); chk('juggernaut dead: removed, others unchanged',bars()==[.5,.75])
+# restart of the level: the clock goes back, and the same numbers belong to new enemies
+script_set(10,50); now=r(LV+0x34); w(LV+0x34,100); tick(); chk('restart: new enemies are full, not measured against the old ones',bars()[0]==1.0)
+for _ in range(25): tick()
+engine_hit(10,25); script_set(10,H(10)); tick(); chk('and lose health as usual: %s'%bars(),bars()[0]==.5); w(LV+0x34,now)
+# a soldier gets the number of a helicopter
+for n in (10,21): u.mem_write(GE(n)+0xB4,b'\0')
+tick(); ent(21,1,(900,0,0),0,0,True,True,60); script_set(21,21500); tick(); ent(21,1,(900,0,0),0,0,True); script_set(21,100); tick()
+chk('number of a helicopter reused by a soldier: shown',len(bars())==1 and enemies()=='Enemies 1')
 # overfull list
 for n in range(40,100): ent(n,1,(800+n,0,0),100,100,True)
-w(LV+8,120); tick(); tick(); chk('60+ enemies: capped, state intact',r(ST+0x2C)==40 and r(ST)==0x4D573301)
+w(LV+8,120); tick(); tick(); chk('60+ enemies: capped, the rest keeps working',enemies()=='Enemies 40' and 'God on' in texts(hud_()))
 print('ALL PASS' if E.ok else 'SOME FAILED'); u.p.kill()

@@ -8,7 +8,7 @@ ok=True
 def chk(n,c):
     global ok; ok&=bool(c); print('PASS' if c else 'FAIL',n)
 W,H=1280,720
-CG=0x6E4AB4; PS=CG+0x15AF0; RD=CG+0x208B0; CA=0x851FFC; CL=0x30010000; LV=0x10E6128; ST=0x25AFC00
+CG=0x6E4AB4; PS=CG+0x15AF0; RD=CG+0x208B0; CA=0x851FFC; CL=0x30010000; LV=0x10E6128;
 GE=lambda i:0x10EEAD8+i*0x270; CE=lambda i:0x7560DC+i*0x188
 w(0x874ED0,W); w(0x874ED4,H); w(0x874EFC,0x30001000)
 FONT=0x30002000; w(0x1D9E000,FONT); w(FONT+4,20)
@@ -44,7 +44,8 @@ def go(start,stop,args):
     u.bp|=set(STUB)|set(ORIG)|{stop}
     for b in u.bp-(set(STUB)|set(ORIG)|{stop}): u.cmd('z0,%x,4'%b); 
     u.bp=set(STUB)|set(ORIG)|{stop}
-    for i in NV: u.reg_write(i,0x1111*i); u.reg_write(71+i,struct.unpack('>Q',struct.pack('>d',i+.5))[0])
+    keep={i:args.get(i,0x1111*i) for i in NV}
+    for i in NV: u.reg_write(i,keep[i]); u.reg_write(71+i,struct.unpack('>Q',struct.pack('>d',i+.5))[0])
     u.reg_write(1,0x30100000); u.reg_write(2,0x6AE2C8); u.reg_write(67,0x7777770)
     for k,v in args.items(): u.reg_write(k,v)
     u.reg_write(64,start); out=[]
@@ -67,12 +68,15 @@ def go(start,stop,args):
         if k in ORIG.values():
             for i in (0,5,6,7,8,9,10,11,12): u.reg_write(i,0xdead)
         u.reg_write(3,ret); u.reg_write(64,u.reg_read(67))
-    good=all(u.reg_read(i)==0x1111*i for i in NV) and all(fr(i)==i+.5 for i in NV) and u.reg_read(1)==0x30100000 and u.reg_read(2)==0x6AE2C8
+    good=all(u.reg_read(i)==keep[i] for i in NV) and all(fr(i)==i+.5 for i in NV) and u.reg_read(1)==0x30100000 and u.reg_read(2)==0x6AE2C8
     if not good:
         chk('registers preserved at %x'%start,False)
-        print('   gpr',[(i,hex(u.reg_read(i))) for i in NV if u.reg_read(i)!=0x1111*i],'fpr',[(i,fr(i)) for i in NV if fr(i)!=i+.5],'r1',hex(u.reg_read(1)),'r2',hex(u.reg_read(2)))
+        print('   gpr',[(i,hex(u.reg_read(i))) for i in NV if u.reg_read(i)!=keep[i]],'fpr',[(i,fr(i)) for i in NV if fr(i)!=i+.5],'r1',hex(u.reg_read(1)),'r2',hex(u.reg_read(2)))
     return out
 CMD=0x30180000
+def esp_(): return go(0x22E20,0x22E24,{3:0})
+def hud_(): return go(0x22EF8,0x22F00,{3:0,4:2,31:0})      # the game passes the player in r3 and keeps it in r31
+def texts(calls): return [c[1] for c in calls if c[0]=='text']
 def inp(b=0): w(CMD+4,b); return go(0x7D4D8,0x7D4DC,{3:0,4:CMD})
 def key(i):
     for s_ in (0x7D8F8,0x7777770):
@@ -86,7 +90,7 @@ def key(i):
     assert pc==0x7777770 and sp==0x30100000,(hex(pc),hex(sp)); return True
 if __name__=='__main__':
     x=inp(); chk('input: original called with its arguments',x[-1][0]=='finish' and x[-1][1][:2]==[0,CMD])
-    chk('enemy list: living enemies only',r(ST+0x2C)==6)
+    chk('enemy list: living enemies only','Enemies 6' in texts(hud_()))
     chk('no aim button: view unchanged',rf(CA+0x58,2)==(-5.0,30.0))
     def settle(b,n=40):
         for _ in range(n): inp(b)
@@ -116,16 +120,16 @@ if __name__=='__main__':
     inp(0x800); chk('aim button from the command also opens and closes the menu',key(19) and key(20) and key(15) and key(16) and key(17) and key(18) and key(19) and key(20) and not key(15) and not key(16)); inp(0)
     key(13); chk('L1 + d-pad left opens the menu and is swallowed',key(19) and key(20)); key(14)
     for _ in range(3): assert key(17) and key(18)
-    chk('menu: d-pad down x3, right toggles "Distance"',key(21) and key(22) and u.mem_read(ST+4+3,1)==b'\0'); key(21); key(22)
+    chk('menu: d-pad down x3, right toggles "Distance"',key(21) and key(22) and texts(esp_())==[]); key(21); key(22)
     chk('fire button untouched while the menu is open',not key(1) and not key(2))
     for _ in range(4): key(15); key(16)
-    chk('menu wraps to God mode; off sets the shared flag',key(21) and r(0x25AC340)==1); key(22)
-    for _ in range(40): hud=go(0x22EF8,0x22EFC,{3:0,4:2})
+    chk('menu wraps to God mode and turns it off',key(21) and 'God off' in texts(hud_())); key(22)
+    for _ in range(40): hud=hud_()
     chk('HUD: original called first, with r4=2',hud[0][0]=='elems' and hud[0][1][1]==2)
-    key(21);key(22); chk('god mode back on',r(0x25AC340)==0)
-    hud=go(0x22EF8,0x22EFC,{3:0,4:2})
+    key(21);key(22); chk('god mode back on','God on' in texts(hud_()))
+    hud=hud_()
     fin=go(0x85748,0x8574C,{}); chk('watermark text drawn',any(c[0]=='text' and c[1]=='erarnitox.de' for c in fin) and fin[-1][0]=='fend')
-    w(0x851CD8,0); chk('not in game: nothing but the watermark',len(go(0x22E20,0x22E24,{3:0}))==1 and len(go(0x22EF8,0x22EFC,{3:0,4:2}))==1 and len(go(0x85748,0x8574C,{}))>3)
+    w(0x851CD8,0); chk('not in game: nothing but the watermark',len(esp_())==1 and len(hud_())==1 and len(go(0x85748,0x8574C,{}))>3)
     chk('not in game: aim idle',len(inp(0x800))==1); w(0x851CD8,6)
     key(13);key(19);key(20);key(14)
     chk('all coordinates finite and on a sane scale',all(abs(v)<4000 for c in esp+hud+fin if c[0] in('rect','quad') for v in c[1]))

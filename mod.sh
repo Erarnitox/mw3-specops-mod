@@ -4,6 +4,7 @@
 #   ./mod.sh fetch <ps3-ip>      download EBOOT.BIN and default.self over FTP into work/
 #   ./mod.sh decrypt             work/default.self  -> work/default.elf
 #   ./mod.sh patch [full|basic]  work/default.elf   -> work/patched.elf   (needs radare2)
+#   ./mod.sh build [release]     the same as patch, but compiles src/ first (needs clang, lld, cmake, ninja)
 #   ./mod.sh sign                work/patched.elf   -> work/out/default.self
 #   ./mod.sh upload <ps3-ip>     copy the signed file to the console and read it back
 #   ./mod.sh restore <ps3-ip>    put the original default.self back
@@ -15,7 +16,7 @@ cd "$(dirname "$0")"
 GAME=/dev_hdd0/game/BLES01431/USRDIR
 SELF_SHA=9bdb3527533ba33b80a4477ddbf078319ee56b7b5e4c7e76339f1cbc34665e9f   # default.self, BLES01431 1.24
 ELF_SHA=0904571c4da916ae2db0e085ebd329ddc6cdbd307aa90d2e0a79082740b16e43    # the same file, decrypted
-FULL_SHA=0f65d8e270857f3477ebabf97e3b45139ae118bb17b79b51ec678e0dfc808f41   # patches/full.r2 applied
+FULL_SHA=$(cat patches/full.sha256)                                         # patches/full.r2 applied
 BASIC_SHA=dff46c5141d0480e0b38c41bb889ca0307b0e18cf6c971615c7ab25545539055  # patches/basic.r2 applied
 
 die()   { echo "error: $*" >&2; exit 1; }
@@ -60,6 +61,17 @@ patch)
     r2 $opt -w -q -i "patches/$v.r2" work/patched.elf >/dev/null 2>&1 || true
     check work/patched.elf $want || die "the patched file has an unexpected checksum"
     echo "work/patched.elf ($v) is ready" ;;
+build)
+    need work/default.elf "Run: $0 decrypt"
+    cmake --preset default >/dev/null
+    cmake --build --preset default
+    cp -f build/patched.elf work/patched.elf
+    if [ "${2:-}" = release ]; then # what ./mod.sh patch gives to people who don't compile
+        cp -f build/full.r2 patches/full.r2
+        sha256sum build/patched.elf | cut -d' ' -f1 > patches/full.sha256
+        echo "patches/full.r2 is updated"
+    fi
+    echo "work/patched.elf is ready. Test it with: ctest --preset default" ;;
 sign)
     need work/patched.elf "Run: $0 patch"; need work/default.self "The original is the template for signing."
     key=$(loader_key)
@@ -81,5 +93,5 @@ upload|restore)
     cmp "$f" work/readback.self || die "the file on the console differs. Run this step again before starting the game"
     rm -f work/readback.self
     echo "done. Quit the game completely before you start it again" ;;
-*)  sed -n '2,12s/^# \{0,1\}//p' "$0"; exit 1 ;;
+*)  sed -n '2,13s/^# \{0,1\}//p' "$0"; exit 1 ;;
 esac

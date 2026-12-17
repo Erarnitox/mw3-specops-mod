@@ -47,7 +47,7 @@ The executable has no symbols. What it does have are the names of its settings (
 | `0x308990` | `bne 0x30899c` | `b 0x30899c` | No free space needed around the base |
 
 In the full build, only the three sentry patches look like this. God mode, ammo, rapid fire and recoil can be
-switched off in the menu, so they are hooks there (section 5) and `0x13FC88` and `0x2B0C3C` are back to normal.
+switched off in the menu, so they are hooks there (section 5), and the instructions above are back to normal.
 
 ## 4. The code cave
 
@@ -59,7 +59,7 @@ address       0x010000 .. text ..... 0x692AE8 | cave  | 0x6A0000 .. data ....
 Segments start on 64 KB pages. The code ends at `0x692AE8` and the data starts at `0x6A0000`, so the file
 contains **54,552 zero bytes** that nobody uses. The program header doesn't load them, because the text
 segment ends at `0x682AE8`. Changing its size to `0x690000` (header offsets `0x60` and `0x68`) makes the
-cave part of the executable text segment. The mod uses 19 KB of it, `0x692B00` to `0x697700`.
+cave part of the executable text segment. The mod uses 26 KB of it, from `0x692B00`.
 
 Code in the cave can't be written to at run time, so the mod also needs memory for its variables. The data
 segment is enlarged the same way, up to its next 64 KB page (header offset `0xA0`, `0x1F0C318` to `0x1F10000`):
@@ -67,51 +67,50 @@ segment is enlarged the same way, up to its next 64 KB page (header offset `0xA0
 
 ## 5. Hooks
 
-A hook replaces one instruction with a jump into the cave. `bl` reaches 32 MB in both directions, so one
+A hook replaces one instruction with a jump into the cave. A branch reaches 32 MB in both directions, so one
 instruction is enough.
 
 ```
-0x13FC58   lwz r21, 0x10c(r31)     ->   bl hook_damage
+0x2BEFFC   rlwinm r3, r3, 0, 0x16, 0x16   ->   b hook
 
-hook_damage:
-    lwz r21, 0x10c(r31)            # 1. do what the replaced instruction did
-    ...                            # 2. our own code
-    blr                            # 3. go back to 0x13FC5C
+hook:
+    save all registers
+    call on_recoil(registers)       # C++. It can read and change every register
+    restore all registers
+    rlwinm r3, r3, 0, 0x16, 0x16    # the original instruction, put here by the patcher
+    b 0x2BF000                      # continue in the game
 ```
 
-`bl` overwrites the link register, so this is only safe where the function has already saved it, or
-where a `bl` is replaced. Both are checked for every hook below.
+A branch contains the distance to its target, so it can't simply be copied to another place. The patcher builds a
+new one (`patcher/instructions.hpp`). Because of that, a hook works at almost any instruction.
 
-| Address | Goes to | Used for |
+| Address | Function | Used for |
 |---|---|---|
-| `0x13FC58` | `hook_damage` | God mode per player, sentries that can't be destroyed |
-| `0x12FF14` | `hook_think` | L3 + R3: god mode, kill |
-| `0x239A40` | `hook_script` | Changes game scripts in memory when they load |
-| `0x22E20` | `h_esp` | Draws enemies, below the game's HUD |
-| `0x22EF8` | `h_hud` | Draws the status panel and menu, above the HUD |
-| `0x85748` | `h_frame` | Draws the watermark on every frame, menus included |
-| `0x7D4D8` | `h_input` | Enemy list and aimbot, before the input is sent |
-| `0x7D8F4` | `h_key` | Menu buttons |
-| `0x2BADA4` | `h_ammo` | Unlimited ammo |
-| `0x2B0C24` | `h_rapid` | Rapid fire: time between shots |
-| `0x2B7468` | `h_auto` | Rapid fire: full auto |
-| `0x2B0D30` | `h_burst` | Rapid fire: no pause after a burst |
-| `0x2BEFC4` | `h_recoil` | No recoil |
+| `0x13FC58` | `on_damage` | God mode per player, sentries that can't be destroyed |
+| `0x12FF14` | `on_player_think` | L3 + R3: god mode, kill |
+| `0x239A40` | `on_script_loaded` | Changes game scripts in memory when they load |
+| `0x22E20` | `on_draw_below_hud` | Draws enemies, below the game's HUD |
+| `0x22EFC` | `on_draw_above_hud` | Draws the status panel and menu, above the HUD |
+| `0x85748` | `on_frame_end` | Draws the watermark on every frame, menus included |
+| `0x7D4D8` | `on_input` | Enemy list and aimbot, before the input is sent |
+| `0x7D8F4` | `on_button` | Menu buttons |
+| `0x2BADA4` | `on_take_ammo` | Unlimited ammo: skips the function |
+| `0x2B0C20` | `on_check_fire_perk` | Rapid fire: pretends that the player has the perk |
+| `0x2B0C40` | `on_fire_delay` | Rapid fire: makes the perk stronger |
+| `0x2B746C` | `on_count_shot` | Full auto: the shot counter stays at 0 |
+| `0x2B0D2C` | `on_check_burst` | No pause after a burst |
+| `0x2BEFFC` | `on_recoil` | No recoil: the factor becomes 0 |
 
-The last six use `b` instead of `bl` and jump back themselves, so the link register doesn't change. The weapon
-hooks read their menu setting first. If it is on, they do what the patch in section 3 does. If it is off, they
-repeat the replaced instruction, and the weapon works as in the original game.
+### C++ without an SDK
 
-### C code
-
-`overlay.c` is compiled by a normal clang for 64-bit PowerPC Linux. It uses a newer calling convention than
-the game (ELFv2 and ELFv1) and needs its own TOC pointer in `r2`, so `stubs.s` translates in both directions:
-it switches `r2`, saves registers and moves the ninth and tenth argument.
+The code is compiled by a normal clang for 64-bit PowerPC Linux. It uses a newer calling convention than the game
+(ELFv2 and ELFv1) and needs its own TOC pointer in `r2`. `src/hooks/hooks.S` and `src/game/functions.S` translate in
+both directions: they switch `r2`, save registers and move the ninth and all later arguments.
 
 ## 6. Scripts
 
 The sentry limit and the credits aren't in the executable but in compiled scripts inside the `.ff` files,
-which are signed. The mod leaves those files alone. `hook_script` runs after a script is loaded, recognizes
+which are signed. The mod leaves those files alone. `on_script_loaded` runs after a script is loaded, recognizes
 it by its length, compares the old bytes and replaces them in memory.
 
 | Script | Change |
@@ -146,7 +145,7 @@ down below that, so it is subtracted.
 
 ## Tests
 
-`tests/run.sh` loads the patched executable into `qemu-ppc64` and drives it through the debugger interface:
+`ctest --preset default` loads the patched executable into `qemu-ppc64` and drives it through the debugger interface:
 made-up enemies go into the game's memory, the real patched code runs, and the draw calls are checked.
 Five checks need the compiled scripts from your own game:
 `python3 tools/scripts.py work/scripts patch_survival.ff common_survival.ff`

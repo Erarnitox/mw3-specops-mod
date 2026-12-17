@@ -2,7 +2,7 @@
 
 A Spec Ops mod for Modern Warfare 3 on PlayStation 3, made by reverse engineering the game with
 radare2 and Ghidra. It adds an enemy overlay, an aimbot, a settings menu, switchable god mode and
-40 sentry guns, all written in C and assembly and placed in unused space inside the game's own executable.
+40 sentry guns, written in modern C++ and placed in unused space inside the game's own executable.
 
 No Sony SDK, no PRX loader, no changed game data. One file on the console is replaced.
 
@@ -84,35 +84,36 @@ and adds no code. It is the best place to start if you want to learn how this wo
 
 ## How it works
 
-Thirteen instructions in the game now jump into 19 KB of new code, which sits in the padding between two
+Fourteen instructions in the game now jump into 26 KB of new code, which sits in the padding between two
 segments of the executable. [docs/how-it-works.md](docs/how-it-works.md) explains how each place was
-found, what every patch does, and how the hooks work.
+found, what every patch does, and how the hooks work. [docs/architecture.md](docs/architecture.md) explains
+the code and how to add a setting, a feature or a hook.
 
 ```
 mod.sh            install script
 patches/          the changes as radare2 scripts (full.r2, basic.r2)
-src/overlay.c     overlay, aimbot, menu
-src/cave.s        god mode, kill combo, script patcher
-src/stubs.s       adapters between the game's calls and the C code
-src/build.py      builds full.r2 from source
+src/              the mod, in C++23
+  features/       aimbot, menu, enemy overlay, god mode, ...
+  hooks/          where the game calls the mod
+  game/           addresses, structures and functions of the game
+  ui/             drawing
+patcher/          puts the compiled mod into the game and writes full.r2
+tests/            checks that run the patched game code in qemu
 tools/xref.py     finds who uses an address, string or function
 tools/scripts.py  extracts compiled game scripts from your own .ff files
-tests/            106 checks that run the patched game code in qemu
 ```
 
 ### Build from source
 
-Needs `clang`, `lld` and the LLVM tools.
+Needs a recent `clang` (tested with 23), `lld`, `cmake` 3.25, `ninja` and the headers of libstdc++ (tested with 16). No PS3 SDK.
 
 ```bash
-python3 src/build.py work/default.elf work/patched.elf patches/full.r2
-tests/run.sh        # needs qemu-ppc64
+./mod.sh build              # instead of ./mod.sh patch
+ctest --preset default      # needs qemu-ppc64 and python3
 ./mod.sh sign
 ```
 
-The sentry limit and credit multiplier are `MAX_SENTRIES` and `CREDIT_X` at the top of `src/build.py`.
-Menu defaults are in `ITEM` in `src/overlay.c`. After any change, sign `work/patched.elf` directly:
-`mod.sh patch` only accepts the published checksums.
+The sentry limit and the credit multiplier are in `src/config.hpp`, the defaults of the menu in `src/settings.hpp`.
 
 ## Credits
 
